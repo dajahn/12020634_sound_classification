@@ -86,7 +86,8 @@ class CNNBaseline(nn.Module):
             ConvBlock(input_channels, 32, dropout=0.1),
             ConvBlock(32, 64, dropout=0.15),
             ConvBlock(64, 128, dropout=0.2),
-            ConvBlock(128, 256, dropout=0.25),
+            ConvBlock(128, 256, dropout=0.2),
+            ConvBlock(256, 512, dropout=0.2),
         )
 
         self.pool = nn.AdaptiveAvgPool2d((1, 1))
@@ -94,10 +95,10 @@ class CNNBaseline(nn.Module):
         self.classifier = nn.Sequential(
             nn.Flatten(),
             nn.Dropout(p=dropout),
-            nn.Linear(256, 128),
+            nn.Linear(512, 256),
             nn.ReLU(inplace=True),
             nn.Dropout(p=dropout),
-            nn.Linear(128, num_classes),
+            nn.Linear(256, num_classes),
         )
 
         self._initialize_weights()
