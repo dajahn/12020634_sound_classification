@@ -1,5 +1,36 @@
 # Environmental Sound Classification with Deep Learning
 
+## Run the frontend
+
+From the project directory, install `requirements.txt` in your Python environment,
+then run:
+
+```shell
+python -m streamlit run app.py
+```
+
+Select a recording to play it, see its correct ESC-50 class, and compare the CNN
+baseline and PANNs predictions with their top three probabilities. The selector
+defaults to the test fold; uncheck **Show test recordings only** to browse all
+available dataset recordings.
+
+The app uses `configs/config.yaml` for the dataset paths and the saved checkpoint
+configurations for preprocessing. It loads
+`outputs/checkpoints/cnn_baseline_best_100_epochs.pt`,
+`outputs/checkpoints/panns_embedding_classifier_best.pt`, and the PANNs backbone (`models/panns/Cnn14_mAP=0.431.pth`).
+Models and recent predictions are cached in memory. Inference runs on CPU.
+The CNN currently uses a separate `LegacyCNNBaseline` definition matching the existing
+checkpoint. To use newly trained weights for the current model, set
+`CNN_ARCHITECTURE = "current"` and update `CNN_CHECKPOINT` at the top of `app.py`,
+then restart Streamlit. This instantiates the current `CNNBaseline` unchanged.
+Both modes load every checkpoint parameter strictly; incompatible weights
+produce an error instead of changing any layers.
+PANNs uses the existing embeddings in `data/preprocessed/panns_embeddings` after
+checking their label order against the metadata. These must correspond to the
+unchanged dataset recordings. If an embedding file is missing, the app falls
+back to extracting embeddings from the audio; this requires the PANNs backbone
+and a working `panns_inference` installation with its AudioSet label file.
+
 ## 1. Topic Decision
 
 The selected topic is **environmental sound classification**. The project will investigate whether a pretrained audio representation can improve the classification of everyday sounds compared with a compact convolutional neural network (CNN) trained from log-mel spectrograms.
