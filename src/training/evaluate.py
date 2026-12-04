@@ -95,7 +95,8 @@ def build_panns_embedding_dataloader(
 def load_trained_cnn(
     config: dict[str, Any],
     device: torch.device,
-    model_type: str = "large"
+    model_type: str = "large",
+    epochs :int | None = None
 ) -> nn.Module:
     """
     Load the best trained CNN baseline checkpoint.
@@ -105,7 +106,7 @@ def load_trained_cnn(
     """
     if model_type not in ["small", "large", "large_three_linear"]:
         raise ValueError(f"Invalid model type: {model_type}")
-    checkpoint_path = build_checkpoint_cnn_path(config, model_type)
+    checkpoint_path = build_checkpoint_cnn_path(config, model_type, epochs)
     num_classes = int(config["dataset"]["num_classes"])
     if model_type == "small":
         model = CNNBaselineFactory.build_small_model(num_classes=num_classes).to(device)
@@ -316,6 +317,7 @@ def evaluate_cnn_baseline(
     config_path: str | Path = "configs/config.yaml",
     model_type: str = "large",
     num_workers: int = 0,
+    epochs: int | None = None,
 ) -> dict[str, Any]:
     """
     Evaluate the trained CNN baseline on the ESC-50 test split.
@@ -341,7 +343,8 @@ def evaluate_cnn_baseline(
     model = load_trained_cnn(
         config=config,
         device=device,
-        model_type=model_type
+        model_type=model_type,
+        epochs=epochs
     )
 
     y_true, y_pred, average_inference_time_seconds = collect_predictions(
@@ -387,8 +390,8 @@ def evaluate_cnn_baseline(
 
 def evaluate_panns_embedding_classifier(
     config_path: str | Path = "configs/config.yaml",
-    checkpoint_path: str | Path = "outputs/checkpoints/panns_embedding_classifier_best.pt",
     num_workers: int = 0,
+    epochs: int | None = None
 ) -> dict[str, Any]:
     """
     Evaluate the classifier trained on precomputed PANNs embeddings.
@@ -400,9 +403,10 @@ def evaluate_panns_embedding_classifier(
     training_config = config["training"]
     dataset_config = config["dataset"]
     panns_config = config["panns"]
-    evaluation_results_path_yaml = str(panns_config["evaluation_results_path_yaml"])+f"_epochs_{int(config['training']['epochs'])}.yaml"
-    evaluation_results_path_json = str(panns_config["evaluation_results_path_json"])+f"_epochs_{int(config['training']['epochs'])}.json"
-    evaluation_confusion_matrix_plot_path = str(panns_config["evaluation_confusion_matrix_plot_path"])+f"_epochs_{int(config['training']['epochs'])}.{panns_config['confusion_matrix_file_format']}"
+    checkpoint_path = str(panns_config["save_checkpoint_path"]) + f"_epochs_{epochs}.{panns_config['checkpoint_file_format']}"
+    evaluation_results_path_yaml = str(panns_config["evaluation_results_path_yaml"])+f"_epochs_{epochs}.yaml"
+    evaluation_results_path_json = str(panns_config["evaluation_results_path_json"])+f"_epochs_{epochs}.json"
+    evaluation_confusion_matrix_plot_path = str(panns_config["evaluation_confusion_matrix_plot_path"])+f"_epochs_{epochs}.{panns_config['confusion_matrix_file_format']}"
     batch_size = int(training_config["batch_size"])
     num_classes = int(dataset_config["num_classes"])
     test_embeddings_path = panns_config["test_embeddings_path"]
@@ -468,6 +472,8 @@ def parse_args() -> argparse.Namespace:
     Parse command-line arguments for running evaluation as a script.
     """
     parser = argparse.ArgumentParser(description="Evaluate ESC-50 classifiers.")
+    config = load_config("configs/config.yaml")
+    num_epochs = config["training"]["epochs"]
     parser.add_argument(
         "--model",
         choices=("cnn", "panns-embeddings", "cnn-small", "cnn-large", "cnn-large-three-linear"),
@@ -492,6 +498,14 @@ def parse_args() -> argparse.Namespace:
         default=0,
         help="Number of worker processes for PyTorch DataLoader.",
     )
+
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=num_epochs,
+        help="Model training with number of epochs to evaluate.",)
+
+
     return parser.parse_args()
 
 
@@ -544,23 +558,27 @@ def convert_confusion_matrix_to_plotly_heatmap_and_save(confusion_matrix: np.nda
 if __name__ == "__main__":
     args = parse_args()
 
+
     if args.model == "cnn":
         evaluate_cnn_baseline(
             config_path=args.config,
             model_type="large",
             num_workers=args.num_workers,
+            epochs=args.epochs
         )
 
         evaluate_cnn_baseline(
             config_path=args.config,
             model_type="small",
             num_workers=args.num_workers,
+            epochs=args.epochs
         )
 
         evaluate_cnn_baseline(
             config_path=args.config,
             model_type="large_three_linear",
             num_workers=args.num_workers,
+            epochs=args.epochs
         )
 
     elif args.model == "cnn-small":
@@ -568,6 +586,7 @@ if __name__ == "__main__":
             config_path=args.config,
             model_type="small",
             num_workers=args.num_workers,
+            epochs=args.epochs
         )
 
     elif args.model == "cnn-large":
@@ -575,6 +594,7 @@ if __name__ == "__main__":
             config_path=args.config,
             model_type="large",
             num_workers=args.num_workers,
+            epochs=args.epochs
         )
 
     elif args.model == "cnn-large-three-linear":
@@ -582,15 +602,12 @@ if __name__ == "__main__":
             config_path=args.config,
             model_type="large_three_linear",
             num_workers=args.num_workers,
+            epochs=args.epochs
         )
     elif args.model == "panns-embeddings":
-        checkpoint_path = (
-            args.checkpoint
-            or "outputs/checkpoints/panns_embedding_classifier_best.pt"
-        )
 
         evaluate_panns_embedding_classifier(
             config_path=args.config,
-            checkpoint_path=checkpoint_path,
             num_workers=args.num_workers,
+            epochs=args.epochs
         )

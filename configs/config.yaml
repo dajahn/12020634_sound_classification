@@ -39,6 +39,8 @@ panns:
   evaluation_results_path_json: outputs/results/panns_evaluation_results
   evaluation_confusion_matrix_plot_path: outputs/results/panns_confusion_matrix
   confusion_matrix_file_format: png
+  save_checkpoint_path: outputs/checkpoints/panns_classifier
+  checkpoint_file_format: pt
 
 cnn:
     checkpoint_path_small: outputs/checkpoints/cnn_small

@@ -375,7 +375,6 @@ def train_cnn_baseline(
 
 def train_panns_embedding_classifier(
     config_path: str | Path = "configs/config.yaml",
-    checkpoint_path: str | Path = "outputs/checkpoints/panns_embedding_classifier_best.pt",
     dropout: float = 0.3,
     num_workers: int = 0,
 ) -> dict[str, Any]:
@@ -391,6 +390,7 @@ def train_panns_embedding_classifier(
     config = load_config(config_path)
     training_config = config["training"]
     panns_config = config["panns"]
+    checkpoint_path = str(panns_config["save_checkpoint_path"]) + f"_epochs_{int(training_config['epochs'])}.{panns_config['checkpoint_file_format']}"
 
     seed = int(training_config["seed"])
     batch_size = int(training_config["batch_size"])
@@ -581,13 +581,8 @@ if __name__ == "__main__":
         )
 
     elif args.model == "panns-embeddings":
-        checkpoint_path = (
-            args.checkpoint
-            or "outputs/checkpoints/panns_embedding_classifier_best.pt"
-        )
 
         train_panns_embedding_classifier(
             config_path=args.config,
-            checkpoint_path=checkpoint_path,
             num_workers=args.num_workers,
         )
