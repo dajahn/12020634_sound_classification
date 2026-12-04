@@ -23,3 +23,5 @@ pytest
 PyYAML
 # PANNs model for inference
 panns_inference
+plotly
+kaleido

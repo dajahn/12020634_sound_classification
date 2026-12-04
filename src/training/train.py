@@ -13,8 +13,9 @@ from torch import nn
 from torch.utils.data import DataLoader as TorchDataLoader
 
 from src.data_set import ESC50Dataset, PannsEmbeddingDataset
-from src.models.cnn_baseline import build_cnn_baseline
-from src.models.panns_wrapper import  build_panns_embedding_classifier, PannsEmbeddingClassifier
+from src.models.cnn_baseline import CNNBaselineFactory
+from src.models.panns_wrapper import  build_panns_embedding_classifier
+from src.utils import build_checkpoint_cnn_path
 
 
 def load_config(config_path: str | Path = "configs/config.yaml") -> dict[str, Any]:
@@ -233,7 +234,7 @@ def save_checkpoint(
 
 def train_cnn_baseline(
     config_path: str | Path = "configs/config.yaml",
-    checkpoint_path: str | Path = "outputs/checkpoints/cnn_baseline_best.pt",
+    model_type: str = "large",
     num_workers: int = 0,
 ) -> dict[str, Any]:
     """
@@ -246,9 +247,14 @@ def train_cnn_baseline(
     4. Train for the configured number of epochs.
     5. Save the checkpoint with the best validation accuracy.
     """
+    if model_type not in ["small", "large", "large_three_linear"]:
+        raise ValueError(f"Invalid model type: {model_type}")
+
     config = load_config(config_path)
     training_config = config["training"]
     dataset_config = config["dataset"]
+
+    checkpoint_path = build_checkpoint_cnn_path(config, model_type)
 
     seed = int(training_config["seed"])
     batch_size = int(training_config["batch_size"])
@@ -276,7 +282,14 @@ def train_cnn_baseline(
         num_workers=num_workers,
     )
 
-    model = build_cnn_baseline(num_classes=num_classes).to(device)
+    if model_type == "small":
+        model = CNNBaselineFactory.build_small_model(num_classes=num_classes).to(device)
+    elif model_type == "large":
+        model = CNNBaselineFactory.build_large_model(num_classes=num_classes).to(device)
+    elif model_type == "large_three_linear":
+        model = CNNBaselineFactory.build_large_model_three_linear(num_classes=num_classes).to(device)
+    else:
+        raise ValueError(f"Invalid model type: {model_type}")
 
     # CrossEntropyLoss is suitable for single-label multi-class classification.
     criterion = nn.CrossEntropyLoss()
@@ -492,169 +505,6 @@ def train_panns_embedding_classifier(
 
     return result
 
-# def train_panns_classifier(
-#     panns_model: nn.Module,
-#     config_path: str | Path = "configs/config.yaml",
-#     checkpoint_path: str | Path = "outputs/checkpoints/panns_classifier_best.pt",
-#     embedding_dim: int = 2048,
-#     dropout: float = 0.3,
-#     freeze_feature_extractor: bool = True,
-#     num_workers: int = 0,
-# ) -> dict[str, Any]:
-#     """
-#     Train the PANNs transfer-learning classifier described in the README.
-#
-#     The process is:
-#     1. Load configuration.
-#     2. Build train and validation datasets in mode="panns".
-#     3. Wrap a pretrained PANNs CNN14-style model with PannsWrapper.
-#     4. Freeze the PANNs feature extractor by default.
-#     5. Train only the classifier head on ESC-50 labels.
-#     6. Save the best checkpoint according to validation accuracy.
-#
-#     Args:
-#         panns_model:
-#             A pretrained PANNs CNN14-style PyTorch model. The project wrapper expects
-#             this model to return an embedding tensor or a dictionary containing an
-#             embedding-like tensor.
-#         config_path:
-#             Path to config.yaml.
-#         checkpoint_path:
-#             Output path for the best validation checkpoint.
-#         embedding_dim:
-#             Size of the PANNs embedding vector. CNN14 commonly uses 2048.
-#         dropout:
-#             Dropout probability used in the classifier head.
-#         freeze_feature_extractor:
-#             If True, only the classifier head is trained.
-#         num_workers:
-#             Number of PyTorch DataLoader worker processes.
-#
-#     Returns:
-#         Dictionary containing training history and the best validation accuracy.
-#     """
-#     config = load_config(config_path)
-#     training_config = config["training"]
-#     dataset_config = config["dataset"]
-#
-#     seed = int(training_config["seed"])
-#     batch_size = int(training_config["batch_size"])
-#     learning_rate = float(training_config["learning_rate"])
-#     epochs = int(training_config["epochs"])
-#     num_classes = int(dataset_config["num_classes"])
-#
-#     set_seed(seed)
-#     device = get_device()
-#
-#     train_loader = build_dataloader(
-#         split="train",
-#         config_path=config_path,
-#         batch_size=batch_size,
-#         shuffle=True,
-#         num_workers=num_workers,
-#         mode="panns",
-#     )
-#     validation_loader = build_dataloader(
-#         split="validation",
-#         config_path=config_path,
-#         batch_size=batch_size,
-#         shuffle=False,
-#         num_workers=num_workers,
-#         mode="panns",
-#     )
-#
-#     model = PannsWrapper(
-#         panns_model=panns_model,
-#         embedding_dim=embedding_dim,
-#         num_classes=num_classes,
-#         dropout=dropout,
-#         freeze_feature_extractor=freeze_feature_extractor,
-#     ).to(device)
-#
-#     # CrossEntropyLoss is used because ESC-50 is a single-label 50-class task.
-#     criterion = nn.CrossEntropyLoss()
-#
-#     # If the feature extractor is frozen, this optimizer effectively trains only
-#     # the classifier head because frozen parameters have requires_grad=False.
-#     optimizer = torch.optim.Adam(
-#         filter(lambda parameter: parameter.requires_grad, model.parameters()),
-#         lr=learning_rate,
-#     )
-#
-#     best_validation_accuracy = 0.0
-#     history: list[dict[str, float | int]] = []
-#
-#     training_start_time = time.perf_counter()
-#
-#     for epoch in range(1, epochs + 1):
-#         epoch_start_time = time.perf_counter()
-#
-#         train_loss, train_accuracy = run_train_epoch(
-#             model=model,
-#             dataloader=train_loader,
-#             criterion=criterion,
-#             optimizer=optimizer,
-#             device=device,
-#         )
-#         validation_loss, validation_accuracy = run_validation_epoch(
-#             model=model,
-#             dataloader=validation_loader,
-#             criterion=criterion,
-#             device=device,
-#         )
-#
-#         epoch_duration_seconds = time.perf_counter() - epoch_start_time
-#
-#         epoch_metrics = {
-#             "epoch": epoch,
-#             "train_loss": train_loss,
-#             "train_accuracy": train_accuracy,
-#             "validation_loss": validation_loss,
-#             "validation_accuracy": validation_accuracy,
-#             "epoch_duration_seconds": epoch_duration_seconds,
-#         }
-#         history.append(epoch_metrics)
-#
-#         print(
-#             f"[PANNs] Epoch {epoch:03d}/{epochs:03d} | "
-#             f"train_loss={train_loss:.4f} | "
-#             f"train_acc={train_accuracy:.4f} | "
-#             f"val_loss={validation_loss:.4f} | "
-#             f"val_acc={validation_accuracy:.4f} | "
-#             f"time={epoch_duration_seconds:.2f}s"
-#         )
-#
-#         # Store the best transfer-learning classifier based on validation accuracy.
-#         if validation_accuracy > best_validation_accuracy:
-#             best_validation_accuracy = validation_accuracy
-#             save_checkpoint(
-#                 checkpoint_path=checkpoint_path,
-#                 model=model,
-#                 optimizer=optimizer,
-#                 epoch=epoch,
-#                 best_validation_accuracy=best_validation_accuracy,
-#                 config=config,
-#             )
-#             print(f"Saved new best PANNs checkpoint to: {checkpoint_path}")
-#
-#     total_training_time_seconds = time.perf_counter() - training_start_time
-#
-#     result = {
-#         "checkpoint_path": str(checkpoint_path),
-#         "best_validation_accuracy": best_validation_accuracy,
-#         "total_training_time_seconds": total_training_time_seconds,
-#         "history": history,
-#     }
-#
-#     print(
-#         "[PANNs] Training finished | "
-#         f"best_val_acc={best_validation_accuracy:.4f} | "
-#         f"total_time={total_training_time_seconds:.2f}s"
-#     )
-#
-#     return result
-
-
 def parse_args() -> argparse.Namespace:
     """
     Parse command-line arguments for running training as a script.
@@ -662,7 +512,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train ESC-50 classifiers.")
     parser.add_argument(
         "--model",
-        choices=("cnn", "panns-embeddings"),
+        choices=("cnn", "panns-embeddings", "cnn-small", "cnn-large", "cnn-large-three-linear"),
         default="cnn",
         help="Which model to train.",
     )
@@ -691,11 +541,42 @@ if __name__ == "__main__":
     args = parse_args()
 
     if args.model == "cnn":
-        checkpoint_path = args.checkpoint or "outputs/checkpoints/cnn_baseline_best.pt"
+        train_cnn_baseline(
+            config_path=args.config,
+            model_type="small",
+            num_workers=args.num_workers,
+        )
 
         train_cnn_baseline(
             config_path=args.config,
-            checkpoint_path=checkpoint_path,
+            model_type="large",
+            num_workers=args.num_workers,
+        )
+
+        train_cnn_baseline(
+            config_path=args.config,
+            model_type="large_three_linear",
+            num_workers=args.num_workers,
+        )
+
+    elif args.model == "cnn-small":
+        train_cnn_baseline(
+            config_path=args.config,
+            model_type="small",
+            num_workers=args.num_workers,
+        )
+
+    elif args.model == "cnn-large":
+        train_cnn_baseline(
+            config_path=args.config,
+            model_type="large",
+            num_workers=args.num_workers,
+        )
+
+    elif args.model == "cnn-large-three-linear":
+        train_cnn_baseline(
+            config_path=args.config,
+            model_type="large_three_linear",
             num_workers=args.num_workers,
         )
 

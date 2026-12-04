@@ -10,11 +10,12 @@ import torch
 import yaml
 from torch import nn
 from torch.utils.data import DataLoader as TorchDataLoader
+import plotly.graph_objects as go
 
 from src.data_set import ESC50Dataset, PannsEmbeddingDataset
-from src.models.cnn_baseline import build_cnn_baseline
+from src.models.cnn_baseline import CNNBaselineFactory
 from src.models.panns_wrapper import  build_panns_embedding_classifier
-
+from src.utils import build_checkpoint_cnn_path
 
 def load_config(config_path: str | Path = "configs/config.yaml") -> dict[str, Any]:
     """
@@ -92,9 +93,9 @@ def build_panns_embedding_dataloader(
     )
 
 def load_trained_cnn(
-    checkpoint_path: str | Path,
     config: dict[str, Any],
     device: torch.device,
+    model_type: str = "large"
 ) -> nn.Module:
     """
     Load the best trained CNN baseline checkpoint.
@@ -102,13 +103,19 @@ def load_trained_cnn(
     The model architecture is rebuilt from the config and then filled with the
     saved state dictionary.
     """
-    checkpoint_path = Path(checkpoint_path)
+    if model_type not in ["small", "large", "large_three_linear"]:
+        raise ValueError(f"Invalid model type: {model_type}")
+    checkpoint_path = build_checkpoint_cnn_path(config, model_type)
+    num_classes = int(config["dataset"]["num_classes"])
+    if model_type == "small":
+        model = CNNBaselineFactory.build_small_model(num_classes=num_classes).to(device)
+    elif model_type == "large":
+        model = CNNBaselineFactory.build_large_model(num_classes=num_classes).to(device)
+    elif model_type == "large_three_linear":
+        model = CNNBaselineFactory.build_large_model_three_linear(num_classes=num_classes).to(device)
 
     if not checkpoint_path.exists():
         raise FileNotFoundError(f"Checkpoint file not found: {checkpoint_path}")
-
-    num_classes = int(config["dataset"]["num_classes"])
-    model = build_cnn_baseline(num_classes=num_classes).to(device)
 
     checkpoint = torch.load(
         checkpoint_path,
@@ -155,46 +162,6 @@ def load_trained_panns_embedding_classifier(
 
     return model
 
-# def load_trained_panns_classifier(
-#     panns_model: nn.Module,
-#     checkpoint_path: str | Path,
-#     config: dict[str, Any],
-#     device: torch.device,
-#     embedding_dim: int = 2048,
-#     dropout: float = 0.3,
-#     freeze_feature_extractor: bool = True,
-# ) -> nn.Module:
-#     """
-#     Load the trained PANNs transfer-learning classifier.
-#
-#     The pretrained PANNs feature extractor is supplied by the caller, then wrapped
-#     in the same classifier architecture used during training.
-#     """
-#     checkpoint_path = Path(checkpoint_path)
-#
-#     if not checkpoint_path.exists():
-#         raise FileNotFoundError(f"Checkpoint file not found: {checkpoint_path}")
-#
-#     num_classes = int(config["dataset"]["num_classes"])
-#
-#     model = PannsWrapper(
-#         panns_model=panns_model,
-#         embedding_dim=embedding_dim,
-#         num_classes=num_classes,
-#         dropout=dropout,
-#         freeze_feature_extractor=freeze_feature_extractor,
-#     ).to(device)
-#
-#     checkpoint = torch.load(
-#         checkpoint_path,
-#         map_location=device,
-#         weights_only=False,
-#     )
-#
-#     model.load_state_dict(checkpoint["model_state_dict"])
-#     model.eval()
-#
-#     return model
 
 def compute_accuracy(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     """
@@ -322,17 +289,43 @@ def collect_predictions(
     return y_true, y_pred, average_inference_time_seconds
 
 
+def build_evaluation_results_paths_cnn(config: dict[str, Any], model_type: str) -> tuple[str, str, str]:
+    """
+    Build paths for saving evaluation results and confusion matrix plots based on the model type.
+
+    Args:
+        config (dict[str, Any]): Configuration dictionary.
+        model_type (str): Type of model.
+
+    Returns:
+        Tuple containing paths for evaluation results in YAML, JSON, and confusion matrix plot.
+
+    """
+    if model_type not in ["small", "large", "large_three_linear"]:
+        raise ValueError(f"Invalid model type: {model_type}")
+
+    evaluation_results_path = str(config["cnn"][f"evaluation_results_path_{model_type}"])
+    evaluation_results_path_yaml = evaluation_results_path + f"_epochs_{int(config['training']['epochs'])}.yaml"
+    evaluation_results_path_json = evaluation_results_path + f"_epochs_{int(config['training']['epochs'])}.json"
+    evaluation_confusion_matrix_plot_path = str(config["cnn"][f"evaluation_confusion_matrix_plot_path_{model_type}"])
+    evaluation_confusion_matrix_plot_path += f"_epochs_{int(config['training']['epochs'])}.{config['cnn']['confusion_matrix_file_format']}"
+
+    return evaluation_results_path_yaml, evaluation_results_path_json, evaluation_confusion_matrix_plot_path
+
 def evaluate_cnn_baseline(
     config_path: str | Path = "configs/config.yaml",
-    checkpoint_path: str | Path = "outputs/checkpoints/cnn_baseline_best.pt",
+    model_type: str = "large",
     num_workers: int = 0,
 ) -> dict[str, Any]:
     """
     Evaluate the trained CNN baseline on the ESC-50 test split.
     """
+    if model_type not in ["small", "large", "large_three_linear"]:
+        raise ValueError(f"Invalid model type: {model_type}")
     config = load_config(config_path)
     training_config = config["training"]
     dataset_config = config["dataset"]
+    evaluation_path_yaml, evaluation_path_json, evaluation_confusion_matrix_plot_path = build_evaluation_results_paths_cnn(config, model_type)
 
     batch_size = int(training_config["batch_size"])
     num_classes = int(dataset_config["num_classes"])
@@ -346,9 +339,9 @@ def evaluate_cnn_baseline(
     )
 
     model = load_trained_cnn(
-        checkpoint_path=checkpoint_path,
         config=config,
         device=device,
+        model_type=model_type
     )
 
     y_true, y_pred, average_inference_time_seconds = collect_predictions(
@@ -384,88 +377,12 @@ def evaluate_cnn_baseline(
     )
     print("Confusion matrix:")
     print(confusion_matrix)
+    results["confusion_matrix"] = confusion_matrix.tolist()
+    convert_confusion_matrix_to_plotly_heatmap_and_save(confusion_matrix, evaluation_confusion_matrix_plot_path)
+    save_results_to_yaml(results, evaluation_path_yaml)
+    save_results_to_json(results, evaluation_path_json)
 
     return results
-
-# def evaluate_panns_classifier(
-#     panns_model: nn.Module,
-#     config_path: str | Path = "configs/config.yaml",
-#     checkpoint_path: str | Path = "outputs/checkpoints/panns_classifier_best.pt",
-#     embedding_dim: int = 2048,
-#     dropout: float = 0.3,
-#     freeze_feature_extractor: bool = True,
-#     num_workers: int = 0,
-# ) -> dict[str, Any]:
-#     """
-#     Evaluate the trained PANNs transfer-learning classifier on the ESC-50 test set.
-#
-#     This mirrors the CNN evaluation and reports:
-#     - accuracy
-#     - macro F1-score
-#     - confusion matrix
-#     - average inference time per example
-#     """
-#     config = load_config(config_path)
-#     training_config = config["training"]
-#     dataset_config = config["dataset"]
-#
-#     batch_size = int(training_config["batch_size"])
-#     num_classes = int(dataset_config["num_classes"])
-#
-#     device = get_device()
-#
-#     test_loader = build_test_dataloader(
-#         config_path=config_path,
-#         batch_size=batch_size,
-#         num_workers=num_workers,
-#         mode="panns",
-#     )
-#
-#     model = load_trained_panns_classifier(
-#         panns_model=panns_model,
-#         checkpoint_path=checkpoint_path,
-#         config=config,
-#         device=device,
-#         embedding_dim=embedding_dim,
-#         dropout=dropout,
-#         freeze_feature_extractor=freeze_feature_extractor,
-#     )
-#
-#     y_true, y_pred, average_inference_time_seconds = collect_predictions(
-#         model=model,
-#         dataloader=test_loader,
-#         device=device,
-#     )
-#
-#     accuracy = compute_accuracy(y_true, y_pred)
-#     macro_f1 = compute_macro_f1(
-#         y_true=y_true,
-#         y_pred=y_pred,
-#         num_classes=num_classes,
-#     )
-#     confusion_matrix = compute_confusion_matrix(
-#         y_true=y_true,
-#         y_pred=y_pred,
-#         num_classes=num_classes,
-#     )
-#
-#     results = {
-#         "accuracy": accuracy,
-#         "macro_f1": macro_f1,
-#         "average_inference_time_seconds": average_inference_time_seconds,
-#         "confusion_matrix": confusion_matrix,
-#     }
-#
-#     print(f"[PANNs] Test accuracy: {accuracy:.4f}")
-#     print(f"[PANNs] Test macro F1-score: {macro_f1:.4f}")
-#     print(
-#         "[PANNs] Average inference time per example: "
-#         f"{average_inference_time_seconds * 1000.0:.2f} ms"
-#     )
-#     print("[PANNs] Confusion matrix:")
-#     print(confusion_matrix)
-#
-#     return results
 
 
 def evaluate_panns_embedding_classifier(
@@ -483,7 +400,9 @@ def evaluate_panns_embedding_classifier(
     training_config = config["training"]
     dataset_config = config["dataset"]
     panns_config = config["panns"]
-
+    evaluation_results_path_yaml = str(panns_config["evaluation_results_path_yaml"])+f"_epochs_{int(config['training']['epochs'])}.yaml"
+    evaluation_results_path_json = str(panns_config["evaluation_results_path_json"])+f"_epochs_{int(config['training']['epochs'])}.json"
+    evaluation_confusion_matrix_plot_path = str(panns_config["evaluation_confusion_matrix_plot_path"])+f"_epochs_{int(config['training']['epochs'])}.{panns_config['confusion_matrix_file_format']}"
     batch_size = int(training_config["batch_size"])
     num_classes = int(dataset_config["num_classes"])
     test_embeddings_path = panns_config["test_embeddings_path"]
@@ -537,6 +456,10 @@ def evaluate_panns_embedding_classifier(
     )
     print("[PANNs Embeddings] Confusion matrix:")
     print(confusion_matrix)
+    results["confusion_matrix"] = confusion_matrix.tolist()
+    convert_confusion_matrix_to_plotly_heatmap_and_save(confusion_matrix, save_path=evaluation_confusion_matrix_plot_path)
+    save_results_to_yaml(results, evaluation_results_path_yaml)
+    save_results_to_json(results, evaluation_results_path_json)
 
     return results
 
@@ -547,7 +470,7 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Evaluate ESC-50 classifiers.")
     parser.add_argument(
         "--model",
-        choices=("cnn", "panns-embeddings"),
+        choices=("cnn", "panns-embeddings", "cnn-small", "cnn-large", "cnn-large-three-linear"),
         default="cnn",
         help="Which model to evaluate.",
     )
@@ -572,18 +495,94 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
+def save_results_to_yaml(results: dict[str, Any], output_path: str | Path) -> None:
+    """
+    Save evaluation results to a YAML file.
+    """
+    output_path = Path(output_path)
+
+    with output_path.open("w", encoding="utf-8") as file:
+        yaml.safe_dump(results, file, default_flow_style=False)
+
+def save_results_to_json(results: dict[str, Any], output_path: str | Path) -> None:
+    """
+    Save evaluation results to a JSON file.
+    """
+    import json
+
+    output_path = Path(output_path)
+
+    with output_path.open("w", encoding="utf-8") as file:
+        json.dump(results, file, indent=4)
+
+def convert_confusion_matrix_to_plotly_heatmap_and_save(confusion_matrix: np.ndarray, save_path: str | Path) -> None:
+    """
+    Convert a confusion matrix to a Plotly heatmap format for visualization.
+    """
+
+    num_classes = 50
+    labels = [f"Class {i}" for i in range(num_classes)]
+
+    heatmap = go.Heatmap(
+        z=confusion_matrix,
+        x=labels,
+        y=labels,
+        colorscale="Viridis",
+        colorbar=dict(title="Count"),
+    )
+
+    layout = go.Layout(
+        title="Confusion Matrix",
+        xaxis=dict(title="Predicted Label"),
+        yaxis=dict(title="True Label"),
+
+    )
+
+    fig = go.Figure(data=[heatmap], layout=layout)
+    fig.write_image(save_path)
+
 if __name__ == "__main__":
     args = parse_args()
 
     if args.model == "cnn":
-        checkpoint_path = args.checkpoint or "outputs/checkpoints/cnn_baseline_best.pt"
-
         evaluate_cnn_baseline(
             config_path=args.config,
-            checkpoint_path=checkpoint_path,
+            model_type="large",
             num_workers=args.num_workers,
         )
 
+        evaluate_cnn_baseline(
+            config_path=args.config,
+            model_type="small",
+            num_workers=args.num_workers,
+        )
+
+        evaluate_cnn_baseline(
+            config_path=args.config,
+            model_type="large_three_linear",
+            num_workers=args.num_workers,
+        )
+
+    elif args.model == "cnn-small":
+        evaluate_cnn_baseline(
+            config_path=args.config,
+            model_type="small",
+            num_workers=args.num_workers,
+        )
+
+    elif args.model == "cnn-large":
+        evaluate_cnn_baseline(
+            config_path=args.config,
+            model_type="large",
+            num_workers=args.num_workers,
+        )
+
+    elif args.model == "cnn-large-three-linear":
+        evaluate_cnn_baseline(
+            config_path=args.config,
+            model_type="large_three_linear",
+            num_workers=args.num_workers,
+        )
     elif args.model == "panns-embeddings":
         checkpoint_path = (
             args.checkpoint

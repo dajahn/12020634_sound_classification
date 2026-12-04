@@ -23,7 +23,7 @@ feature: # cause the audio will be converted into log-mel spectrogram
 training:
   batch_size: 32
   learning_rate: 0.001
-  epochs: 100
+  epochs: 200
   seed: 42
 
 # note: the pretrained model can be downloaded under https://zenodo.org/records/3987831
@@ -35,4 +35,22 @@ panns:
   train_embeddings_path: data/preprocessed/panns_embeddings/train.pt
   validation_embeddings_path: data/preprocessed/panns_embeddings/validation.pt
   test_embeddings_path: data/preprocessed/panns_embeddings/test.pt
+  evaluation_results_path_yaml: outputs/results/panns_evaluation_results
+  evaluation_results_path_json: outputs/results/panns_evaluation_results
+  evaluation_confusion_matrix_plot_path: outputs/results/panns_confusion_matrix
+  confusion_matrix_file_format: png
 
+cnn:
+    checkpoint_path_small: outputs/checkpoints/cnn_small
+    checkpoint_path_large: outputs/checkpoints/cnn_large
+    checkpoint_path_large_three_linear: outputs/checkpoints/cnn_large_three_linear
+    checkpoint_file_format: pt
+
+    evaluation_results_path_small: outputs/results/cnn_evaluation_results_small
+    evaluation_results_path_large: outputs/results/cnn_evaluation_results_large
+    evaluation_results_path_large_three_linear: outputs/results/cnn_evaluation_results_large_three_linear
+
+    evaluation_confusion_matrix_plot_path_small: outputs/results/cnn_confusion_matrix_small
+    evaluation_confusion_matrix_plot_path_large: outputs/results/cnn_confusion_matrix_large
+    evaluation_confusion_matrix_plot_path_large_three_linear: outputs/results/cnn_confusion_matrix_large_three_linear
+    confusion_matrix_file_format: png

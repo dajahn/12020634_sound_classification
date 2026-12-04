@@ -8,7 +8,7 @@ import torch
 from torch import nn
 import yaml
 
-from src.models.cnn_baseline import CNNBaseline, ConvBlock
+from src.models.cnn_baseline import CNNBaselineLarge, ConvBlock
 from src.models.panns_wrapper import PannsEmbeddingClassifier
 from src.preprocessing import LogMelPreprocessor, PannsPreprocessor
 
@@ -76,7 +76,7 @@ def load_model(
         if cnn_architecture == "legacy":
             model = LegacyCNNBaseline(num_classes=num_classes)
         elif cnn_architecture == "current":
-            model = CNNBaseline(num_classes=num_classes)
+            model = CNNBaselineLarge(num_classes=num_classes)
         else:
             raise ValueError("CNN_ARCHITECTURE must be 'legacy' or 'current'.")
     else:
