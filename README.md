@@ -87,6 +87,8 @@ As for the target metrics, the CNN will aim to achieved simmilar results to the 
 | CNN Large Three Linear (3 convolutional blocks + 3 linear layers) | 100 | 0.5700 | 0.5571 |
 | CNN Large Three Linear (3 convolutional blocks + 3 linear layers) | 200 | 0.6575 | 0.6473 |
 
+Note, a convolutional block consists of multiple layers, e.g. convolutional layers, batch normalization, ReLU activation, and max pooling. 
+
 ## 5. Dataset
 
 The project will use the public [ESC-50 dataset](https://github.com/karolpiczak/ESC-50). It contains:
