@@ -14,41 +14,11 @@ from src.preprocessing import LogMelPreprocessor, PannsPreprocessor
 
 
 ROOT = Path(__file__).resolve().parent
-CNN_CHECKPOINT = ROOT / "outputs/checkpoints/cnn_baseline_best_100_epochs.pt"
+CNN_CHECKPOINT = ROOT / "outputs/checkpoints/cnn_large_epochs_200.pt"
 # "legacy": architecture of the existing 100-epoch checkpoint.
 # "current": instantiate CNNBaseline exactly as defined in the source.
 # When the new weights arrive, set this to "current" and update CNN_CHECKPOINT.
-CNN_ARCHITECTURE = "legacy"
-PANNS_CHECKPOINT = ROOT / "outputs/checkpoints/panns_embedding_classifier_best.pt"
-
-
-class LegacyCNNBaseline(nn.Module): # TODO delete me after adding the newest model
-    """Four-block architecture used to train the existing 100-epoch checkpoint.
-
-    This is a separate model definition, not a modification of CNNBaseline.
-    All learned parameters are restored from the checkpoint during loading.
-    """
-
-    def __init__(self, num_classes: int = 50) -> None:
-        super().__init__()
-        self.features = nn.Sequential(
-            ConvBlock(1, 32, dropout=0.1),
-            ConvBlock(32, 64, dropout=0.15),
-            ConvBlock(64, 128, dropout=0.2),
-            ConvBlock(128, 256, dropout=0.2),
-        )
-        self.pool = nn.AdaptiveAvgPool2d((1, 1))
-        self.classifier = nn.Sequential(
-            nn.Flatten(),
-            nn.Dropout(p=0.3),
-            nn.Linear(256, 128),
-            nn.ReLU(inplace=True),
-            nn.Dropout(p=0.3),
-            nn.Linear(128, num_classes),
-        )
-
-    def forward(self, features: torch.Tensor) -> torch.Tensor:
-        return self.classifier(self.pool(self.features(features)))
+PANNS_CHECKPOINT = ROOT / "outputs/checkpoints/panns_classifier_epochs_200.pt"
 
 
 @st.cache_data
@@ -64,7 +34,6 @@ def load_catalog() -> tuple[dict, pd.DataFrame]:
 @st.cache_resource
 def load_model(
     kind: str,
-    cnn_architecture: str = CNN_ARCHITECTURE,
     cnn_checkpoint: str = str(CNN_CHECKPOINT),
 ) -> tuple[nn.Module, dict]:
     checkpoint_path = Path(cnn_checkpoint) if kind == "cnn" else PANNS_CHECKPOINT
@@ -73,12 +42,7 @@ def load_model(
     config = checkpoint["config"]
     if kind == "cnn":
         num_classes = int(config["dataset"]["num_classes"])
-        if cnn_architecture == "legacy":
-            model = LegacyCNNBaseline(num_classes=num_classes)
-        elif cnn_architecture == "current":
-            model = CNNBaselineLarge(num_classes=num_classes)
-        else:
-            raise ValueError("CNN_ARCHITECTURE must be 'legacy' or 'current'.")
+        model = CNNBaselineLarge(num_classes=num_classes)
     else:
         model = PannsEmbeddingClassifier(
             embedding_dim=int(state["classifier.2.weight"].shape[1]),
@@ -90,9 +54,7 @@ def load_model(
     except RuntimeError as error:
         if kind == "cnn":
             raise ValueError(
-                f"CNN checkpoint {checkpoint_path.name} does not match the "
-                f"'{cnn_architecture}' architecture. Select the matching "
-                "CNN_ARCHITECTURE and CNN_CHECKPOINT in app.py."
+                f"CNN checkpoint {checkpoint_path.name} not found."
             ) from error
         raise
     model.eval()

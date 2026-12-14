@@ -16,15 +16,11 @@ available dataset recordings.
 
 The app uses `configs/config.yaml` for the dataset paths and the saved checkpoint
 configurations for preprocessing. It loads
-`outputs/checkpoints/cnn_baseline_best_100_epochs.pt`,
-`outputs/checkpoints/panns_embedding_classifier_best.pt`, and the PANNs backbone (`models/panns/Cnn14_mAP=0.431.pth`).
+`outputs/checkpoints/cnn_large_epochs_200.pt`,
+`outputs/checkpoints/panns_classifier_epochs_200.pt`, and the PANNs backbone (`models/panns/Cnn14_mAP=0.431.pth`).
 Models and recent predictions are cached in memory. Inference runs on CPU.
-The CNN currently uses a separate `LegacyCNNBaseline` definition matching the existing
-checkpoint. To use newly trained weights for the current model, set
-`CNN_ARCHITECTURE = "current"` and update `CNN_CHECKPOINT` at the top of `app.py`,
-then restart Streamlit. This instantiates the current `CNNBaseline` unchanged.
-Both modes load every checkpoint parameter strictly; incompatible weights
-produce an error instead of changing any layers.
+
+Both modes load every checkpoint parameter strictly.
 PANNs uses the existing embeddings in `data/preprocessed/panns_embeddings` after
 checking their label order against the metadata. These must correspond to the
 unchanged dataset recordings. If an embedding file is missing, the app falls
@@ -33,7 +29,7 @@ and a working `panns_inference` installation with its AudioSet label file.
 
 ## 1. Topic Decision
 
-The selected topic is **environmental sound classification**. The project will investigate whether a pretrained audio representation can improve the classification of everyday sounds compared with a compact convolutional neural network (CNN) trained from log-mel spectrograms.
+The selected topic is **environmental sound classification** (ESC). The project will investigate whether a pretrained audio representation can improve the classification of everyday sounds compared with a compact convolutional neural network (CNN) trained from log-mel spectrograms.
 
 The main research question is:
 
@@ -57,14 +53,41 @@ experiments and application are completed on schedule.
 Environmental sounds such as rain, barking dogs, sirens, footsteps, and keyboard typing have different but sometimes overlapping acoustic patterns.
 This project will build a small classification system that predicts the sound category of a five-second recording.
 
-For the CNN baseline, each audio clip will be decoded consistently and converted into a normalized log-mel spectrogram. A compact CNN with convolutional blocks, pooling, dropout, and a 50-class output layer will be
+For the CNN baseline, each audio clip will be decoded consistently and converted into a normalized log-mel spectrogram. Different CNNs with convolutional blocks, pooling, dropout, and a 50-class output layer will be
 trained on these features.
+
+Multiple CNNs with different composition of layers will be evaluated to select the best-performing architecture. The final model will be trained on the training folds and evaluated on the test fold. Also, the number of training epochs will be varied between 100 and 200 to determine whether the model benefits from additional training.
 
 For the transfer-learning approach, each clip will be converted to mono, resampled to 32 kHz, and passed through the pretrained PANNs CNN14 model in PyTorch. The resulting frame-level embeddings will be aggregated over time, for example by taking their mean, and a small classification head will be trained on the fixed-size representations.
 
 Both approaches will use identical ESC-50 folds, class labels, validation procedures, and final test data. Random seeds and preprocessing settings will be recorded to support reproducibility. A web-application will allow a user to upload a WAV file, select a model, and inspect the top three predicted classes and their scores.
 
-## 4. Dataset
+## 4. Error Metrics
+
+Multiple error metrics will be used to evaluate the models:
+- Accuracy
+- Macro F1-score
+- Confusion matrix
+- Inference Time per prediction (not directly and error metric but still useful for comparison)
+
+### Target Metrics and Achieved Results
+
+As for the target metrics, the CNN will aim to achieved simmilar results to the PANNS Classifier. Experimentally, the PANNS Classifier has achieved an accuracy of 0.8975 and a macro F1-score of 0.893774722010016 after 200 training epochs on the ESC-50 dataset. The CNNs will aim to achieve similar results.
+
+
+
+### Achieved Results for the CNNs
+
+| CNN Architecture | Epochs | Accuracy | Macro F1 |
+|---|---:|---:|---:|
+| CNN Small (2 convolutional blocks) | 100 | 0.6725 | 0.6622 |
+| CNN Small (2 convolutional blocks) | 200 | 0.7000 | 0.6972 |
+| CNN Large (3 convolutional blocks) | 100 | 0.6775 | 0.6667 |
+| CNN Large (3 convolutional blocks) | 200 | **0.7525** | **0.7471** |
+| CNN Large Three Linear (3 convolutional blocks + 3 linear layers) | 100 | 0.5700 | 0.5571 |
+| CNN Large Three Linear (3 convolutional blocks + 3 linear layers) | 200 | 0.6575 | 0.6473 |
+
+## 5. Dataset
 
 The project will use the public [ESC-50 dataset](https://github.com/karolpiczak/ESC-50). It contains:
 
@@ -99,14 +122,14 @@ The dataset will be downloaded from its official repository. The predefined fold
 
 The estimated workload is **approximately 60 hours**.
 
-| Task | Activities | Estimate |
-| --- | --- | ---: |
-| Dataset collection and preparation | Download ESC-50, review its metadata, validate files, inspect the dataset and implement the fold split and preprocessing checks | 3 h |
-| Literature review and experiment design | Read the scientific papers and review the PANNs implementation | 4 h |
-| Network design and implementation | Implement log-mel features and the compact CNN in PyTorch, integrate PANNs CNN14 embedding extraction, and build the classifier head | 11 h |
-| Training, validation, and fine-tuning | Train both approaches, select settings using validation data, optionally test limited classifier fine-tuning, and save the best checkpoints | 12 h |
-| Evaluation and result analysis | Calculate accuracy and macro F1-score, create a confusion matrix, inspect errors, and measure training and inference time | 6 h |
-| Application development | Build the web-based upload interface, validate WAV input, connect both models, display top-three predictions, and show a log-mel spectrogram | 7 h |
-| Final report | Document the motivation, dataset, methods, experimental setup, results, limitations and references | 10 h |
-| Presentation preparation | Select figures and results, prepare slides, and rehearse the presentation | 7 h |
-| **Total** |  | **60 h** |
+| Task | Activities | Estimate | Time Spent |
+| --- | --- | ---: | ---: |
+| Dataset collection and preparation | Download ESC-50, review its metadata, validate files, inspect the dataset and implement the fold split and preprocessing checks | 3 h | 2 h|
+| Literature review and experiment design | Read the scientific papers and review the PANNs implementation | 4 h | 3 h|
+| Network design and implementation | Implement log-mel features and the compact CNN in PyTorch, integrate PANNs CNN14 embedding extraction, and build the classifier head | 11 h | 12h |
+| Training, validation, and fine-tuning | Train both approaches, select settings using validation data, optionally test limited classifier fine-tuning, and save the best checkpoints | 12 h | 15h |
+| Evaluation and result analysis | Calculate accuracy and macro F1-score, create a confusion matrix, inspect errors, and measure training and inference time | 6 h | 5.5h |
+| Application development | Build the web-based upload interface, validate WAV input, connect both models, display top-three predictions, and show a log-mel spectrogram | 7 h | 5h |
+| Final report | Document the motivation, dataset, methods, experimental setup, results, limitations and references | 10 h | -- h |
+| Presentation preparation | Select figures and results, prepare slides, and rehearse the presentation | 7 h | -- h |
+| **Total** |  | **60 h** |42.5 h  |
