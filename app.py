@@ -15,9 +15,6 @@ from src.preprocessing import LogMelPreprocessor, PannsPreprocessor
 
 ROOT = Path(__file__).resolve().parent
 CNN_CHECKPOINT = ROOT / "outputs/checkpoints/cnn_large_epochs_200.pt"
-# "legacy": architecture of the existing 100-epoch checkpoint.
-# "current": instantiate CNNBaseline exactly as defined in the source.
-# When the new weights arrive, set this to "current" and update CNN_CHECKPOINT.
 PANNS_CHECKPOINT = ROOT / "outputs/checkpoints/panns_classifier_epochs_200.pt"
 
 
