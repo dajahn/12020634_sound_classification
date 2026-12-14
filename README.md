@@ -70,13 +70,13 @@ Multiple error metrics will be used to evaluate the models:
 - Confusion matrix
 - Inference Time per prediction (not directly and error metric but still useful for comparison)
 
-### Target Metrics and Achieved Results
+### 4.1 Target Metrics and Achieved Results
 
 As for the target metrics, the CNN will aim to achieved simmilar results to the PANNS Classifier. Experimentally, the PANNS Classifier has achieved an accuracy of 0.8975 and a macro F1-score of 0.893774722010016 after 200 training epochs on the ESC-50 dataset. The CNNs will aim to achieve similar results.
 
 
 
-### Achieved Results for the CNNs
+### 4.2 Achieved Results for the CNNs
 
 | CNN Architecture | Epochs | Accuracy | Macro F1 |
 |---|---:|---:|---:|
@@ -101,7 +101,7 @@ Examples of classes include dog, rain, sea waves, footsteps, keyboard typing, he
 
 The dataset will be downloaded from its official repository. The predefined folds will be respected so that related clips do not leak between training and test data.
 
-## 5. Scientific References
+## 6. Scientific References
 
 1. Piczak, K. J. (2015). *ESC: Dataset for Environmental Sound
 	Classification*. Proceedings of the 23rd ACM International Conference on
@@ -118,7 +118,7 @@ The dataset will be downloaded from its official repository. The predefined fold
 
 	This paper describes the pretrained PANNs representations that will be used for the PyTorch transfer-learning approach.
 
-## 6. Work-Breakdown Structure
+## 7. Work-Breakdown Structure
 
 The estimated workload is **approximately 60 hours**.
 
